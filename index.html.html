@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Game Edukasi: Siaga Banjir</title>
+    <style>
+        body {
+            margin: 0; padding: 0;
+            font-family: 'Segoe UI', sans-serif;
+            background-color: #222;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            height: 100vh; overflow: hidden; color: white;
+            user-select: none;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 800px; height: 400px;
+            background: #87CEEB; 
+            border: 4px solid #fff;
+            overflow: hidden;
+            border-radius: 10px;
+            box-shadow: 0 0 50px rgba(0,0,0,0.5);
+            transition: background 1s ease;
+        }
+
+        /* --- Background Animations --- */
+        #backgroundLayer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 1; pointer-events: none; overflow: hidden;
+        }
+
+        .water-texture {
+            position: absolute; top: 0; left: 0; width: 200%; height: 100%;
+            opacity: 0.2;
+            background: repeating-linear-gradient(
+                -45deg, transparent, transparent 20px,
+                rgba(255, 255, 255, 0.3) 20px, rgba(255, 255, 255, 0.3) 40px
+            );
+            animation: flowWater 8s linear infinite;
+        }
+        @keyframes flowWater { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+        .bg-debris {
+            position: absolute; background: #5D4037; border-radius: 4px; opacity: 0.7;
+            box-shadow: 2px 2px 5px rgba(0,0,0,0.3); animation: floatDebris linear both;
+        }
+        @keyframes floatDebris { from { left: 850px; } to { left: -150px; } }
+
+        /* --- Effects --- */
+        .shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-2px, 0, 0); }
+            20%, 80% { transform: translate3d(4px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-8px, 0, 0); }
+            40%, 60% { transform: translate3d(8px, 0, 0); }
+        }
+
+        #lightningOverlay {
+            position: absolute; top:0; left:0; width:100%; height:100%;
+            background: white; opacity: 0; pointer-events: none; z-index: 20; transition: opacity 0.1s;
+        }
+
+        .rain {
+            position: absolute; width: 2px; height: 15px; background: rgba(255, 255, 255, 0.6);
+            top: -20px; z-index: 3; transform: rotate(15deg); animation: rainfall linear infinite;
+        }
+        @keyframes rainfall { to { transform: translateY(450px) translateX(-50px) rotate(15deg); } }
+
+        /* --- Game Objects --- */
+        #ground {
+            position: absolute; bottom: 0; width: 100%; height: 40px;
+            background: #5D4037; z-index: 5; border-top: 4px solid #3E2723;
+        }
+        
+        #player {
+            position: absolute; 
+            bottom: 40px; 
+            left: 50px; 
+            font-size: 50px; 
+            z-index: 10;
+            transform: scaleX(-1); 
+        }
+
+        .obstacle { position: absolute; bottom: 40px; font-size: 40px; z-index: 8; will-change: left; }
+        .item { 
+            position: absolute; font-size: 40px; z-index: 8; will-change: left;
+            animation: float 1s infinite alternate; 
+        }
+        @keyframes float { from { transform: translateY(0); } to { transform: translateY(-10px); } }
+
+        /* --- UI --- */
+        #uiLayer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 15; }
+        .hud-box {
+            position: absolute; top: 15px; background: rgba(0,0,0,0.7); color: #fff;
+            padding: 8px 15px; border-radius: 20px; font-weight: bold; font-size: 18px; border: 1px solid #fff;
+        }
+        #scoreDisplay { left: 15px; }
+        #levelDisplay { right: 15px; color: #FFD700; }
+
+        /* --- Screens --- */
+        .overlay-screen {
+            position: absolute; top:0; left:0; width:100%; height:100%;
+            background: rgba(0,0,0,0.85); z-index: 50;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+        }
+        
+        /* MODAL KHUSUS GURU (Blackboard Style) */
+        .modal {
+            display: none; position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); width: 75%;
+            background: #2b3e50; /* Warna Papan Tulis */
+            color: #fff; padding: 25px;
+            border-radius: 10px; text-align: center;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.8); z-index: 60;
+            border: 8px solid #8d6e63; /* Bingkai Kayu */
+            pointer-events: auto;
+        }
+
+        .modal h2 { margin-top: 0; color: #FFD700; text-decoration: underline; }
+
+        button {
+            background: linear-gradient(to bottom, #28a745, #218838);
+            color: white; border: none; padding: 12px 30px;
+            font-size: 18px; cursor: pointer; border-radius: 30px;
+            margin-top: 15px; box-shadow: 0 4px 0 #155724; transition: transform 0.1s;
+        }
+        button:active { transform: translateY(4px); box-shadow: none; }
+        button:hover { filter: brightness(1.1); }
+        
+        .btn-option { 
+            width: 100%; margin: 8px 0; 
+            background: #fff; color: #333;
+            box-shadow: 0 4px 0 #ccc; 
+            font-weight: bold; font-family: 'Segoe UI', sans-serif;
+            padding: 10px;
+            font-size: 16px;
+        }
+        .btn-option:hover { background: #e2e6ea; }
+
+        .teacher-avatar { font-size: 60px; display: block; margin-bottom: 10px; }
+        .chalk-text { font-size: 20px; line-height: 1.4; color: #fdfdfd; font-weight: 500; }
+
+        .edu-list {
+            text-align: left; background: #fffbe6; color: #333; 
+            padding: 15px; border-radius: 8px; font-family: 'Segoe UI', sans-serif;
+            font-size: 15px; margin-top: 10px; border-left: 5px solid #ffc107;
+        }
+        .edu-list li { margin-bottom: 5px; }
+
+        /* --- STYLE BARU UNTUK MENU & PROFIL --- */
+        .btn-group {
+            margin-top: 15px;
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+        }
+
+        .btn-secondary {
+            background: linear-gradient(to bottom, #17a2b8, #117a8b);
+            font-size: 16px;
+            padding: 10px 20px;
+            box-shadow: 0 4px 0 #0c5460;
+        }
+
+        .btn-info {
+            background: linear-gradient(to bottom, #6c757d, #545b62);
+            font-size: 16px;
+            padding: 10px 20px;
+            box-shadow: 0 4px 0 #343a40;
+        }
+
+        .profile-container {
+            display: flex;
+            align-items: center;
+            text-align: left;
+            gap: 20px;
+            background: rgba(255,255,255,0.1);
+            padding: 15px;
+            border-radius: 10px;
+            border: 2px dashed #FFD700;
+        }
+        
+        .profile-pic {
+            width: 80px; height: 80px;
+            background: #ddd;
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 40px; border: 3px solid #fff;
+        }
+
+        .instruction-list {
+            text-align: left;
+            font-size: 16px;
+            line-height: 1.6;
+            margin: 10px 0;
+        }
+        .instruction-list li { margin-bottom: 8px; }
+
+    </style>
+</head>
+<body>
+
+    <div id="gameContainer">
+        <div id="backgroundLayer">
+            <div class="water-texture"></div>
+        </div>
+
+        <div id="lightningOverlay"></div>
+        <div id="ground"></div>
+        <div id="player">🏃</div>
+        
+        <div id="uiLayer">
+            <div id="scoreDisplay" class="hud-box">💎 Poin: 0</div>
+            <div id="levelDisplay" class="hud-box">Level 1</div>
+        </div>
+
+        <div id="startScreen" class="overlay-screen">
+            <h1 style="font-size: 40px; color: #87CEEB; text-shadow: 2px 2px #000; margin-bottom: 0;">🌊 SIAGA BANJIR</h1>
+            <h3 style="color: #FFD700; margin-top: 5px;">Edisi Edukasi Siswa</h3>
+            
+            <div style="margin: 20px 0;">
+                <button onclick="initGame()" style="font-size: 22px; padding: 15px 40px;">▶ MULAI BELAJAR</button>
+            </div>
+
+            <div class="btn-group">
+                <button onclick="openModal('instModal')" class="btn-secondary">📜 Petunjuk</button>
+                <button onclick="openModal('profModal')" class="btn-info">👤 Profil Pembuat</button>
+            </div>
+        </div>
+
+        <div id="instModal" class="modal">
+            <h2>📜 CARA BERMAIN</h2>
+            <ul class="instruction-list">
+                <li>🏃 <b>Lompat:</b> Tekan tombol <b>SPASI</b> atau <b>KLIK</b> layar.</li>
+                <li>🐀 <b>Rintangan:</b> Hindari tikus, kayu, dan lubang.</li>
+                <li>🎒 <b>Item:</b> Ambil sampah & tas siaga untuk poin.</li>
+                <li>🧠 <b>Kuis:</b> Jika menabrak, jawab pertanyaan dengan BENAR untuk melanjutkan permainan.</li>
+                <li>🏆 <b>Tujuan:</b> Kumpulkan poin untuk naik level sampai lulus!</li>
+            </ul>
+            <button onclick="closeModal('instModal')">Tutup</button>
+        </div>
+
+        <div id="profModal" class="modal">
+            <h2>👤 PROFIL PEMBUAT</h2>
+            
+            <div class="profile-container">
+                <div class="profile-pic">🎓</div> 
+                <div style="font-size: 16px;">
+                    <table style="width: 100%; text-align: left;">
+                        <tr>
+                            <td style="color: #FFD700; font-weight: bold; width: 80px;">Nama</td>
+                            <td>: DEWA WAHYU MANG PUTRA</td>
+                        </tr>
+                        <tr>
+                            <td style="color: #FFD700; font-weight: bold;">Nim</td>
+                            <td>: 24103041066</td>
+                        </tr>
+                        <tr>
+                            <td style="color: #FFD700; font-weight: bold;">Kelas</td>
+                            <td>: A3</td>
+                        </tr>
+                        <tr>
+                            <td style="color: #FFD700; font-weight: bold;">university</td>
+                            <td>: Universitas wahid hasyim </td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+            
+            <div style="margin-top: 15px; font-size: 14px; font-style: italic; color: #ccc;">
+                "Game ini dibuat untuk memenuhi tugas mata kuliah Grafika komputer sebagai media edukasi bencana alam."
+            </div>
+
+            <button onclick="closeModal('profModal')">Kembali</button>
+        </div>
+
+        <div id="quizModal" class="modal">
+            <span class="teacher-avatar">👨‍🏫</span>
+            <h2>UJI PENGETAHUAN</h2>
+            <p id="qText" class="chalk-text">Pertanyaan...</p>
+            <div id="qOptions"></div>
+        </div>
+
+        <div id="msgModal" class="modal" style="background: white; color: #333; border: 4px solid #0056b3;">
+            <h2 id="msgTitle">INFO</h2>
+            <div id="msgBody" style="font-size: 18px; margin: 10px 0;">Pesan...</div>
+            <button id="msgBtn">Lanjut</button>
+        </div>
+    </div>
+
+    <script>
+        /* ------------------------------------------------
+           AUDIO SYSTEM
+           ------------------------------------------------ */
+        const AudioSys = {
+            ctx: null,
+            init: function() {
+                window.AudioContext = window.AudioContext || window.webkitAudioContext;
+                this.ctx = new AudioContext();
+            },
+            playTone: function(freq, type, duration, vol=0.1) {
+                if(!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + duration);
+            },
+            jump: function() { this.playTone(300, 'square', 0.1, 0.05); },
+            collect: function() { 
+                this.playTone(1200, 'sine', 0.1, 0.1); 
+                setTimeout(() => this.playTone(1800, 'sine', 0.2, 0.1), 50);
+            },
+            crash: function() { this.playTone(100, 'sawtooth', 0.3, 0.2); },
+            correct: function() { 
+                this.playTone(800, 'sine', 0.1, 0.1); 
+                setTimeout(() => this.playTone(1200, 'sine', 0.4, 0.1), 150);
+            },
+            thunder: function() {
+                if(!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(50, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(10, this.ctx.currentTime + 1);
+                gain.gain.setValueAtTime(0.3, this.ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0, this.ctx.currentTime + 1);
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.start(); osc.stop(this.ctx.currentTime + 1);
+            }
+        };
+
+        /* ------------------------------------------------
+           GAME VARIABLES & CONFIG
+           ------------------------------------------------ */
+        const container = document.getElementById('gameContainer');
+        const player = document.getElementById('player');
+        const scoreEl = document.getElementById('scoreDisplay');
+        const levelEl = document.getElementById('levelDisplay');
+        const lightningDiv = document.getElementById('lightningOverlay');
+        const bgLayer = document.getElementById('backgroundLayer');
+
+        let gameState = "START"; 
+        let score = 0;
+        let level = 1;
+        let gameSpeed = 5; 
+        let lastTime = 0;
+        let spawnTimer = 0;
+        let itemSpawnTimer = 0;
+        let stormTimer = 0;
+        let bgDebrisTimer = 0;
+
+        let playerY = 0; 
+        let velocityY = 0;
+        let isGrounded = true;
+        const GRAVITY = 0.6;
+        const JUMP_FORCE = 12;
+
+        let obstacles = [];
+        let items = [];
+
+        const levelConfig = {
+            1: { bg: "#87CEEB", text: "Level 1: PENCEGAHAN", obs: "🐀", item: "🗑️", rain: false },
+            2: { bg: "#2c3e50", text: "Level 2: SIAGA BADAI", obs: "🪵", item: "🎒", rain: true },
+            3: { bg: "#795548", text: "Level 3: EVAKUASI", obs: "🕳️", item: "📦", rain: false }
+        };
+
+        /* DATABASE SOAL EDUKATIF (25 SOAL) */
+        const quizDB = [
+            // --- BAGIAN 1: KESELAMATAN DASAR ---
+            {
+                q: "Apa tindakan pertama yang paling aman saat air banjir mulai masuk ke dalam rumah?", 
+                a: ["Mematikan aliran listrik (MCB)", "Mengambil mainan kesukaan", "Bermain air di teras"], 
+                c: 0, 
+                r: "Air adalah penghantar listrik. Matikan MCB segera agar tidak tersengat listrik!"
+            },
+            {
+                q: "Dokumen penting (Ijazah, KK, Akta) sebaiknya disimpan di...", 
+                a: ["Dalam laci paling bawah", "Tas plastik kedap air di tempat tinggi", "Di bawah kasur"], 
+                c: 1, 
+                r: "Simpan di 'Tas Siaga' yang kedap air agar dokumen tidak rusak dan mudah dibawa lari."
+            },
+            {
+                q: "Jika diperintahkan evakuasi oleh petugas, sikap kita adalah...", 
+                a: ["Segera mengungsi sesuai arahan", "Bertahan di rumah menjaga harta", "Menunggu air surut sendiri"], 
+                c: 0, 
+                r: "Utamakan keselamatan nyawa! Harta benda bisa dicari lagi, nyawa tidak ada gantinya."
+            },
+            {
+                q: "Nomor darurat bebas pulsa untuk panggilan darurat di Indonesia adalah...", 
+                a: ["112", "14045", "911"], 
+                c: 0, 
+                r: "Layanan 112 adalah nomor tunggal panggilan darurat (Polisi, Ambulans, Damkar, SAR) di Indonesia."
+            },
+
+            // --- BAGIAN 2: KESEHATAN & PENYAKIT ---
+            {
+                q: "Penyakit yang sering muncul pasca banjir akibat air kencing tikus disebut...", 
+                a: ["Demam Berdarah", "Leptospirosis", "Influenza"], 
+                c: 1, 
+                r: "Leptospirosis menyebar lewat air yang tercampur kencing tikus. Jangan bermain air banjir jika ada luka!"
+            },
+            {
+                q: "Mengapa kita dilarang meminum air banjir secara langsung?", 
+                a: ["Karena rasanya asin", "Mengandung bakteri E. Coli dan kuman berbahaya", "Karena airnya keruh"], 
+                c: 1, 
+                r: "Air banjir sangat kotor dan bisa menyebabkan diare, tifus, atau keracunan."
+            },
+            {
+                q: "Gejala penyakit kulit 'Kutu Air' yang sering menyerang kaki saat banjir adalah...", 
+                a: ["Gatal-gatal di sela jari kaki", "Kepala pusing", "Batuk berdahak"], 
+                c: 0, 
+                r: "Kutu air disebabkan jamur. Segera cuci kaki dengan sabun dan air bersih setelah terkena air banjir."
+            },
+
+            // --- BAGIAN 3: PENCEGAHAN & LINGKUNGAN ---
+            {
+                q: "Apa fungsi utama dari Lubang Biopori?", 
+                a: ["Untuk menangkap tikus", "Meningkatkan daya serap air tanah", "Tempat membuang sampah plastik"], 
+                c: 1, 
+                r: "Biopori membantu tanah menyerap air hujan lebih cepat sehingga mengurangi genangan banjir."
+            },
+            {
+                q: "Kebiasaan buruk yang menjadi penyebab utama banjir di perkotaan adalah...", 
+                a: ["Membuang sampah di selokan/sungai", "Menanam terlalu banyak pohon", "Sering mencuci motor"], 
+                c: 0, 
+                r: "Sampah menyumbat aliran air. Saat hujan deras, air akan meluap ke jalanan."
+            },
+            {
+                q: "Apa arti dari istilah 'Reboisasi'?", 
+                a: ["Penebangan hutan liar", "Penanaman kembali hutan yang gundul", "Pembakaran sampah"], 
+                c: 1, 
+                r: "Reboisasi penting agar akar pohon bisa menahan air hujan dan mencegah banjir serta longsor."
+            },
+            {
+                q: "Tanaman yang berfungsi mencegah abrasi dan banjir rob di pinggir pantai adalah...", 
+                a: ["Pohon Kelapa", "Hutan Mangrove (Bakau)", "Pohon Kaktus"], 
+                c: 1, 
+                r: "Akar bakau yang kuat dapat memecah ombak dan menahan tanah agar tidak tergerus air laut."
+            },
+
+            // --- BAGIAN 4: PERSIAPAN (TAS SIAGA) ---
+            {
+                q: "Apa fungsi dari 'Tas Siaga Bencana'?", 
+                a: ["Untuk membawa bekal piknik", "Berisi kebutuhan bertahan hidup untuk 3 hari", "Untuk gaya-gayaan"], 
+                c: 1, 
+                r: "Tas Siaga berisi obat, makanan awet, senter, dan dokumen untuk bertahan hidup saat darurat."
+            },
+            {
+                q: "Makanan jenis apa yang paling tepat disimpan di Tas Siaga Bencana?", 
+                a: ["Es krim dan coklat", "Makanan kaleng/biskuit yang awet", "Nasi bungkus"], 
+                c: 1, 
+                r: "Pilih makanan yang tidak mudah basi, siap santap, dan berkalori tinggi."
+            },
+            {
+                q: "Alat penerangan darurat yang wajib ada saat mati lampu karena banjir adalah...", 
+                a: ["Lilin", "Senter Baterai", "Api unggun"], 
+                c: 1, 
+                r: "Senter lebih aman. Lilin berisiko menyebabkan kebakaran jika terjatuh saat panik."
+            },
+
+            // --- BAGIAN 5: PENGETAHUAN UMUM KEBENCANAAN ---
+            {
+                q: "Apa kepanjangan dari BMKG?", 
+                a: ["Badan Meteorologi, Klimatologi, dan Geofisika", "Badan Menjaga Keamanan Gedung", "Biro Masalah Keuangan Gawat"], 
+                c: 0, 
+                r: "BMKG bertugas memberikan informasi cuaca, peringatan dini hujan lebat, dan gempa."
+            },
+            {
+                q: "Tim yang bertugas melakukan pencarian dan pertolongan korban bencana disebut...", 
+                a: ["Tim Gegana", "Tim SAR (Search and Rescue)", "Timnas Sepakbola"], 
+                c: 1, 
+                r: "Tim SAR terlatih untuk menolong korban di situasi sulit seperti banjir atau reruntuhan."
+            },
+            {
+                q: "Apa yang dimaksud dengan 'Banjir Bandang'?", 
+                a: ["Banjir yang airnya jernih", "Banjir yang datang tiba-tiba dengan arus sangat deras", "Banjir kecil di selokan"], 
+                c: 1, 
+                r: "Banjir bandang sangat berbahaya karena membawa lumpur, batu, dan kayu dengan kecepatan tinggi."
+            },
+            {
+                q: "Warna rambu jalur evakuasi biasanya berdasar warna apa?", 
+                a: ["Merah", "Hijau", "Hitam"], 
+                c: 1, 
+                r: "Warna hijau dengan gambar orang berlari putih adalah standar internasional untuk jalur keselamatan."
+            },
+
+            // --- BAGIAN 6: SITUASI KRITIS ---
+            {
+                q: "Jika melihat teman hanyut di arus deras, apa yang JANGAN dilakukan?", 
+                a: ["Melapor ke orang dewasa", "Melempar benda mengapung (ban/jerigen)", "Langsung terjun berenang tanpa alat"], 
+                c: 2, 
+                r: "JANGAN terjun jika arus deras, kamu bisa ikut hanyut. Cari bantuan atau lempar benda mengapung!"
+            },
+            {
+                q: "Mengapa kita harus waspada terhadap lubang selokan saat berjalan di banjir?", 
+                a: ["Karena banyak ikan", "Karena lubang tidak terlihat dan bisa menyedot kita", "Karena airnya hangat"], 
+                c: 1, 
+                r: "Banyak korban terseret arus masuk ke gorong-gorong karena tidak bisa melihat jalanan yang tertutup air."
+            },
+            {
+                q: "Hewan berbahaya yang sering muncul dan masuk rumah saat banjir adalah...", 
+                a: ["Burung Pipit", "Ular dan Lipan", "Kupu-kupu"], 
+                c: 1, 
+                r: "Hewan melata mencari tempat kering dan hangat. Periksa tumpukan barang dengan hati-hati!"
+            },
+            {
+                q: "Jika terjebak di dalam rumah saat air makin tinggi, kemana kita harus lari?", 
+                a: ["Ke ruang bawah tanah", "Ke atap rumah atau lantai dua", "Ke dalam lemari"], 
+                c: 1, 
+                r: "Cari tempat tertinggi. Jika naik ke atap, pastikan aman dan lambaikan kain cerah untuk sinyal ke tim SAR."
+            },
+            {
+                q: "Apa fungsi kentongan yang dipukul terus-menerus di desa?", 
+                a: ["Tanda ada dangdutan", "Tanda bahaya/bencana datang", "Tanda waktu makan"], 
+                c: 1, 
+                r: "Kentongan adalah alat komunikasi tradisional untuk memperingatkan warga akan bahaya."
+            },
+            {
+                q: "Setelah banjir surut, apa yang harus dilakukan sebelum menyalakan listrik?", 
+                a: ["Langsung nyalakan TV", "Pastikan peralatan elektronik kering sepenuhnya", "Mencolokkan semua kabel"], 
+                c: 1, 
+                r: "Peralatan basah bisa menyebabkan korsleting (hubungan pendek arus listrik) dan kebakaran."
+            },
+            {
+                q: "Siapa pihak yang bertanggung jawab menanggulangi bencana di tingkat Nasional?", 
+                a: ["BNPB (Badan Nasional Penanggulangan Bencana)", "KPK", "KPU"], 
+                c: 0, 
+                r: "BNPB adalah lembaga pemerintah yang mengurus penanggulangan bencana di Indonesia."
+            }
+        ];
+
+        /* ------------------------------------------------
+           GAME LOOP
+           ------------------------------------------------ */
+        function initGame() {
+            AudioSys.init();
+            document.getElementById('startScreen').style.display = "none";
+            startGame();
+        }
+
+        function startGame() {
+            score = 0; level = 1; gameSpeed = 5;
+            playerY = 0; velocityY = 0; isGrounded = true;
+            obstacles.forEach(o => o.el.remove()); obstacles = [];
+            items.forEach(i => i.el.remove()); items = [];
+            document.querySelectorAll('.bg-debris').forEach(d => d.remove());
+            
+            scoreEl.innerText = "💎 Poin: 0";
+            updateLevelEnv();
+            gameState = "PLAY";
+            lastTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function gameLoop(timestamp) {
+            if(gameState !== "PLAY") return;
+
+            const deltaTime = timestamp - lastTime;
+            lastTime = timestamp;
+
+            // Physics
+            if (!isGrounded) {
+                playerY += velocityY;
+                velocityY -= GRAVITY;
+            } else {
+                playerY = 0; velocityY = 0;
+            }
+            if (playerY < 0) { playerY = 0; isGrounded = true; }
+            player.style.bottom = (40 + playerY) + "px";
+
+            // Spawners
+            spawnTimer += deltaTime;
+            if(spawnTimer > 2000) { spawnObstacle(); spawnTimer = 0; }
+
+            itemSpawnTimer += deltaTime;
+            if(itemSpawnTimer > 3000) { spawnItem(); itemSpawnTimer = 0; }
+
+            bgDebrisTimer += deltaTime;
+            if(bgDebrisTimer > 1500) { spawnBackgroundDebris(); bgDebrisTimer = 0; }
+
+            if(level === 2) {
+                stormTimer += deltaTime;
+                if(stormTimer > 4000) { triggerStorm(); stormTimer = 0; }
+            }
+
+            // Update Entities
+            updateEntities(gameSpeed);
+            requestAnimationFrame(gameLoop);
+        }
+
+        /* ------------------------------------------------
+           ENTITY LOGIC
+           ------------------------------------------------ */
+        function spawnObstacle() {
+            const el = document.createElement('div');
+            el.className = 'obstacle';
+            el.innerText = levelConfig[level].obs;
+            el.style.left = '800px';
+            container.appendChild(el);
+            obstacles.push({ el: el, x: 800, active: true });
+        }
+
+        function spawnItem() {
+            const el = document.createElement('div');
+            el.className = 'item';
+            el.innerText = levelConfig[level].item;
+            el.style.left = '800px';
+            const isHigh = Math.random() > 0.5;
+            el.style.bottom = isHigh ? "150px" : "40px";
+            container.appendChild(el);
+            items.push({ el: el, x: 800, active: true, y: isHigh ? 150 : 40 });
+        }
+
+        function spawnBackgroundDebris() {
+            if(gameState !== "PLAY") return;
+            const debris = document.createElement('div');
+            debris.className = 'bg-debris';
+            const width = Math.random() * 40 + 20; 
+            const height = Math.random() * 10 + 5; 
+            debris.style.width = width + 'px';
+            debris.style.height = height + 'px';
+            debris.style.top = (Math.random() * 300) + 'px';
+            debris.style.left = '800px';
+            const duration = Math.random() * 5 + 7;
+            debris.style.animationDuration = duration + 's';
+            debris.style.transform = `rotate(${Math.random() * 20 - 10}deg)`;
+            bgLayer.appendChild(debris);
+            setTimeout(() => { if(debris.parentNode) debris.remove(); }, duration * 1000);
+        }
+
+        function updateEntities(speed) {
+            const playerRect = player.getBoundingClientRect();
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let ob = obstacles[i];
+                ob.x -= speed;
+                ob.el.style.left = ob.x + "px";
+                if(ob.active) {
+                    const obRect = ob.el.getBoundingClientRect();
+                    if (isColliding(playerRect, obRect)) handleCrash(ob);
+                }
+                if (ob.x < -50) { ob.el.remove(); obstacles.splice(i, 1); }
+            }
+
+            for (let i = items.length - 1; i >= 0; i--) {
+                let it = items[i];
+                it.x -= speed;
+                it.el.style.left = it.x + "px";
+                if(it.active) {
+                    const itRect = it.el.getBoundingClientRect();
+                    if (isColliding(playerRect, itRect)) collectItem(it, i);
+                }
+                if (it.x < -50) { it.el.remove(); items.splice(i, 1); }
+            }
+        }
+
+        function isColliding(r1, r2) {
+            const padding = 15; 
+            return !(
+                r1.top > r2.bottom - padding ||
+                r1.right < r2.left + padding ||
+                r1.bottom < r2.top + padding ||
+                r1.left > r2.right - padding
+            );
+        }
+
+        /* ------------------------------------------------
+           GAMEPLAY & EDUKASI
+           ------------------------------------------------ */
+        function jump() {
+            if (gameState !== "PLAY") return;
+            if (isGrounded) {
+                velocityY = JUMP_FORCE;
+                isGrounded = false;
+                AudioSys.jump();
+            }
+        }
+
+        function collectItem(itemObj, index) {
+            AudioSys.collect();
+            score++;
+            scoreEl.innerText = "💎 Poin: " + score;
+            itemObj.el.style.transform = "scale(1.5) rotate(360deg)";
+            itemObj.el.style.opacity = "0";
+            itemObj.active = false;
+            setTimeout(() => { if(itemObj.el.parentNode) itemObj.el.remove(); }, 200);
+            items.splice(index, 1);
+            checkLevelProgress();
+        }
+
+        let tempPausedObs = null;
+        let currentQuiz = null;
+
+        function handleCrash(obsObj) {
+            AudioSys.crash();
+            container.classList.add('shake');
+            setTimeout(() => container.classList.remove('shake'), 500);
+            gameState = "PAUSE";
+            tempPausedObs = obsObj;
+            
+            const modal = document.getElementById('quizModal');
+            // Random soal dari database
+            currentQuiz = quizDB[Math.floor(Math.random() * quizDB.length)];
+            
+            document.getElementById('qText').innerText = currentQuiz.q;
+            const optDiv = document.getElementById('qOptions');
+            optDiv.innerHTML = '';
+            
+            currentQuiz.a.forEach((ans, idx) => {
+                let btn = document.createElement('button');
+                btn.className = 'btn-option';
+                btn.innerText = ans; 
+                btn.onclick = () => checkAnswer(idx);
+                optDiv.appendChild(btn);
+            });
+            
+            modal.style.display = 'block';
+        }
+
+        function checkAnswer(selectedIndex) {
+            const modal = document.getElementById('quizModal');
+            modal.style.display = 'none';
+
+            if(selectedIndex === currentQuiz.c) {
+                AudioSys.correct();
+                showPunchline(true, currentQuiz.r);
+            } else {
+                showPunchline(false, currentQuiz.r);
+            }
+        }
+
+        function showPunchline(isCorrect, explanation) {
+            const msgModal = document.getElementById('msgModal');
+            const title = document.getElementById('msgTitle');
+            const body = document.getElementById('msgBody');
+            const btn = document.getElementById('msgBtn');
+
+            msgModal.style.display = 'block';
+            
+            if(isCorrect) {
+                title.innerText = "✅ BENAR!";
+                title.style.color = "green";
+                body.innerHTML = `<p><b>Penjelasan Pak Guru:</b><br>${explanation}</p>`;
+                btn.innerText = "Lanjut Main";
+                btn.onclick = () => {
+                    msgModal.style.display = 'none';
+                    if(tempPausedObs && tempPausedObs.el) {
+                        tempPausedObs.el.remove();
+                        const idx = obstacles.indexOf(tempPausedObs);
+                        if(idx > -1) obstacles.splice(idx, 1);
+                    }
+                    resumeGame();
+                };
+            } else {
+                title.innerText = "❌ SALAH/KURANG TEPAT";
+                title.style.color = "red";
+                body.innerHTML = `<p><b>Yang Benar:</b><br>${explanation}</p><p>Ayo belajar lagi!</p>`;
+                btn.innerText = "Coba Lagi";
+                btn.onclick = () => location.reload();
+            }
+        }
+
+        function resumeGame() {
+            gameState = "PLAY";
+            lastTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function checkLevelProgress() {
+            if(score === 5 && level === 1) levelUp(2);
+            else if (score === 10 && level === 2) levelUp(3);
+            else if (score === 15 && level === 3) showEndScreen(true);
+        }
+
+        function levelUp(nextLv) {
+            gameState = "PAUSE";
+            level = nextLv;
+            const modal = document.getElementById('msgModal');
+            document.getElementById('msgTitle').innerText = "NAIK LEVEL!";
+            document.getElementById('msgTitle').style.color = "#0056b3";
+            document.getElementById('msgBody').innerText = "Selamat! Memasuki Tahap: " + levelConfig[level].text;
+            modal.style.display = 'block';
+            const btn = document.getElementById('msgBtn');
+            btn.innerText = "Lanjut";
+            btn.onclick = () => {
+                modal.style.display = 'none';
+                gameSpeed += 1.5;
+                updateLevelEnv();
+                resumeGame();
+            };
+        }
+
+        function showEndScreen(win) {
+            gameState = "GAMEOVER";
+            const modal = document.getElementById('msgModal');
+            modal.style.display = 'block';
+            const title = document.getElementById('msgTitle');
+            const body = document.getElementById('msgBody');
+
+            if(win) {
+                title.innerText = "🏆 LULUS SIAGA BENCANA!";
+                title.style.color = "#28a745";
+                
+                body.innerHTML = `
+                    <div class="edu-list">
+                        <strong>RINGKASAN PELAJARAN:</strong>
+                        <ul>
+                            <li><b>Sebelum Banjir:</b> Bersihkan selokan, buang sampah di tempatnya.</li>
+                            <li><b>Saat Banjir:</b> Matikan listrik, amankan dokumen, evakuasi ke tempat tinggi.</li>
+                            <li><b>Sesudah Banjir:</b> Bersihkan rumah dengan sepatu boot (waspada Leptospirosis).</li>
+                        </ul>
+                        <em>"Ingat 3B: Berdoa, Berusaha, Bertahan!"</em>
+                    </div>
+                `;
+            } 
+            const btn = document.getElementById('msgBtn');
+            btn.innerText = "Main Ulang";
+            btn.onclick = () => location.reload();
+        }
+
+        /* ------------------------------------------------
+           ENV EFFECTS
+           ------------------------------------------------ */
+        function updateLevelEnv() {
+            const cfg = levelConfig[level];
+            container.style.background = cfg.bg;
+            levelEl.innerText = cfg.text;
+
+            document.querySelectorAll('.rain').forEach(r => r.remove());
+            if(cfg.rain) {
+                for(let i=0; i<30; i++) {
+                    let r = document.createElement('div');
+                    r.className = 'rain';
+                    r.style.left = Math.random() * 800 + 'px';
+                    r.style.animationDuration = (Math.random() * 0.5 + 0.5) + 's';
+                    r.style.animationDelay = Math.random() + 's';
+                    container.appendChild(r);
+                }
+            }
+        }
+
+        function triggerStorm() {
+            AudioSys.thunder();
+            lightningDiv.style.opacity = "0.8";
+            container.classList.add('shake');
+            setTimeout(() => {
+                lightningDiv.style.opacity = "0";
+                container.classList.remove('shake');
+            }, 300);
+        }
+
+        /* ------------------------------------------------
+           FUNGSI TAMBAHAN (PETUNJUK & PROFIL)
+           ------------------------------------------------ */
+        function openModal(modalId) {
+            document.getElementById(modalId).style.display = 'block';
+        }
+
+        function closeModal(modalId) {
+            document.getElementById(modalId).style.display = 'none';
+        }
+
+        // Input
+        window.addEventListener('keydown', (e) => { 
+            if(e.code === "Space" || e.key === " ") jump(); 
+        });
+        container.addEventListener('mousedown', jump);
+        container.addEventListener('touchstart', (e) => {
+            e.preventDefault(); jump();
+        });
+
+    </script>
+</body>
+</html>
